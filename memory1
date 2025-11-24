@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cantonese Memory Game</title>
+    <style>
+        :root {
+            --bg-color: #f0f2f5;
+            --primary-color: #4a90e2;
+            --accent-color: #ff6b6b;
+            --text-color: #333;
+            --card-bg: #ffffff;
+            --card-back: #2c3e50;
+            --font-main: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: var(--font-main);
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        h1 {
+            font-size: 2rem;
+            margin-bottom: 10px;
+            color: var(--card-back);
+        }
+
+        .stats-bar {
+            display: flex;
+            gap: 20px;
+            justify-content: center;
+            background: white;
+            padding: 10px 20px;
+            border-radius: 30px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+            font-weight: bold;
+        }
+
+        .stat-item span {
+            color: var(--primary-color);
+        }
+
+        /* Grid Layout */
+        .game-board {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr); /* Default 4 columns */
+            gap: 15px;
+            max-width: 800px;
+            width: 100%;
+            perspective: 1000px; /* Essential for 3D flip */
+        }
+
+        /* Card Styles */
+        .card {
+            background-color: transparent;
+            aspect-ratio: 3/4; /* Vertical rectangle */
+            cursor: pointer;
+            position: relative;
+            outline: none;
+        }
+
+        .card-inner {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            text-align: center;
+            transition: transform 0.6s;
+            transform-style: preserve-3d;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+
+        .card.flipped .card-inner {
+            transform: rotateY(180deg);
+        }
+
+        .card.matched .card-inner {
+            transform: rotateY(180deg);
+            box-shadow: 0 0 10px var(--primary-color);
+        }
+
+        .card-front, .card-back {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            -webkit-backface-visibility: hidden;
+            backface-visibility: hidden;
+            border-radius: 10px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            padding: 10px;
+            user-select: none;
+        }
+
+        /* Rubashka (Back of card - visible initially) */
+        .card-front {
+            background-color: var(--card-back);
+            color: white;
+            font-size: 2rem;
+            background-image: linear-gradient(135deg, #2c3e50 25%, #34495e 25%, #34495e 50%, #2c3e50 50%, #2c3e50 75%, #34495e 75%, #34495e 100%);
+            background-size: 20px 20px;
+        }
+
+        /* Content Face (Front of card logic - visible after flip) */
+        /* Note: In CSS rotateY(180deg), this becomes the visible side */
+        .card-back {
+            background-color: var(--card-bg);
+            color: var(--text-color);
+            transform: rotateY(180deg);
+            border: 2px solid #ddd;
+        }
+
+        .card.matched .card-back {
+            border-color: var(--primary-color);
+            background-color: #edf7ff;
+        }
+
+        .word-main {
+            font-size: 1.5rem;
+            font-weight: bold;
+            margin-bottom: 5px;
+            word-break: break-word;
+        }
+
+        .word-jyutping {
+            font-size: 0.9rem;
+            color: #666;
+            font-family: 'Courier New', monospace;
+            font-weight: bold;
+        }
+
+        .card-type-indicator {
+            position: absolute;
+            top: 5px;
+            right: 5px;
+            font-size: 0.7rem;
+            color: #999;
+            text-transform: uppercase;
+        }
+
+        /* Controls */
+        .controls {
+            margin-top: 30px;
+        }
+
+        .btn {
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 50px;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: background 0.3s;
+            font-weight: bold;
+        }
+
+        .btn:hover {
+            background-color: #357abd;
+        }
+
+        /* Responsive Adjustments */
+        @media (max-width: 600px) {
+            .game-board {
+                grid-template-columns: repeat(3, 1fr);
+                gap: 10px;
+            }
+            .word-main { font-size: 1.1rem; }
+        }
+
+        @media (max-width: 350px) {
+            .game-board {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        /* Focus styles for accessibility */
+        .card:focus-visible {
+            outline: 4px solid var(--accent-color);
+            border-radius: 12px;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>Cantonese Memory</h1>
+        <p>Найди пары: Иероглиф ↔ Русский перевод</p>
+    </header>
+
+    <div class="stats-bar">
+        <div class="stat-item">Ходы: <span id="moves">0</span></div>
+        <div class="stat-item">Время: <span id="timer">00:00</span></div>
+        <div class="stat-item">Пары: <span id="pairs">0</span>/<span id="total-pairs">0</span></div>
+    </div>
+
+    <div class="game-board" id="gameBoard">
+        <!-- Карточки будут сгенерированы здесь через JS -->
+    </div>
+
+    <div class="controls">
+        <button class="btn" onclick="initGame()">Новая игра</button>
+    </div>
+
+    <script>
+        // --------------------------------------------------
+        // 1. ДАННЫЕ (50 Слов)
+        // --------------------------------------------------
+        const wordList = [
+            { ru: "Привет", zh: "你好", jp: "nei5 hou2" },
+            { ru: "Спасибо (за услугу)", zh: "唔該", jp: "m4 goi1" },
+            { ru: "Спасибо (за подарок)", zh: "多謝", jp: "do1 ze6" },
+            { ru: "Доброе утро", zh: "早晨", jp: "zou2 san4" },
+            { ru: "До свидания", zh: "拜拜", jp: "baai1 baai3" },
+            { ru: "Извините", zh: "對唔住", jp: "deoi3 m4 zyu6" },
+            { ru: "Да / Верно", zh: "係", jp: "hai6" },
+            { ru: "Нет / Не", zh: "唔係", jp: "m4 hai6" },
+            { ru: "Иметь", zh: "有", jp: "jau5" },
+            { ru: "Не иметь", zh: "冇", jp: "mou5" },
+            { ru: "Я", zh: "我", jp: "ngo5" },
+            { ru: "Ты", zh: "你", jp: "nei5" },
+            { ru: "Он/Она", zh: "佢", jp: "keoi5" },
+            { ru: "Есть (кушать)", zh: "食", jp: "sik6" },
+            { ru: "Пить", zh: "飲", jp: "jam2" },
+            { ru: "Вода", zh: "水", jp: "seoi2" },
+            { ru: "Чай", zh: "茶", jp: "caa4" },
+            { ru: "Рис (еда)", zh: "飯", jp: "faan6" },
+            { ru: "Хороший", zh: "好", jp: "hou2" },
+            { ru: "Красивый", zh: "靚", jp: "leng3" },
+            { ru: "Много", zh: "多", jp: "do1" },
+            { ru: "Мало", zh: "少", jp: "siu2" },
+            { ru: "Что?", zh: "乜嘢", jp: "mat1 je5" },
+            { ru: "Где?", zh: "邊度", jp: "bin1 dou6" },
+            { ru: "Кто?", zh: "邊個", jp: "bin1 go3" },
+            { ru: "Когда?", zh: "幾時", jp: "gei2 si4" },
+            { ru: "Сейчас", zh: "而家", jp: "ji4 gaa1" },
+            { ru: "Сегодня", zh: "今日", jp: "gam1 jat6" },
+            { ru: "Завтра", zh: "聽日", jp: "ting1 jat6" },
+            { ru: "Вчера", zh: "尋日", jp: "cam4 jat6" },
+            { ru: "Один", zh: "一", jp: "jat1" },
+            { ru: "Два", zh: "二", jp: "ji6" },
+            { ru: "Три", zh: "三", jp: "saam1" },
+            { ru: "Человек", zh: "人", jp: "jan4" },
+            { ru: "Дом", zh: "屋企", jp: "uk1 kei2" },
+            { ru: "Школа", zh: "學校", jp: "hok6 haau6" },
+            { ru: "Работа", zh: "工作", jp: "gung1 zok3" },
+            { ru: "Деньги", zh: "錢", jp: "cin2" },
+            { ru: "Покупать", zh: "買", jp: "maai5" },
+            { ru: "Продавать", zh: "賣", jp: "maai6" },
+            { ru: "Дорогой ($)", zh: "貴", jp: "gwai3" },
+            { ru: "Дешевый", zh: "平", jp: "peng4" },
+            { ru: "Вкусно", zh: "好食", jp: "hou2 sik6" },
+            { ru: "Счастлив", zh: "開心", jp: "hoi1 sam1" },
+            { ru: "Друг", zh: "朋友", jp: "pang4 jau5" },
+            { ru: "Понимать", zh: "明", jp: "ming4" },
+            { ru: "Знать", zh: "知", jp: "zi1" },
+            { ru: "Учиться", zh: "學", jp: "hok6" },
+            { ru: "Спать", zh: "瞓覺", jp: "fan3 gaau3" },
+            { ru: "Идти", zh: "去", jp: "heoi3" }
+        ];
+
+        // --------------------------------------------------
+        // 2. ПЕРЕМЕННЫЕ СОСТОЯНИЯ
+        // --------------------------------------------------
+        const WORDS_PER_GAME = 12; // 12 пар = 24 карточки (оптимально для экрана)
+        let cardsArray = [];
+        let hasFlippedCard = false;
+        let lockBoard = false; // Блокировка кликов во время анимации
+        let firstCard, secondCard;
+        let moves = 0;
+        let matchedPairs = 0;
+        let timerInterval;
+        let seconds = 0;
+
+        const gameBoard = document.getElementById('gameBoard');
+        const movesEl = document.getElementById('moves');
+        const timerEl = document.getElementById('timer');
+        const pairsEl = document.getElementById('pairs');
+        const totalPairsEl = document.getElementById('total-pairs');
+
+        // --------------------------------------------------
+        // 3. ИНИЦИАЛИЗАЦИЯ ИГРЫ
+        // --------------------------------------------------
+        function initGame() {
+            // Сброс UI
+            gameBoard.innerHTML = '';
+            moves = 0;
+            matchedPairs = 0;
+            seconds = 0;
+            movesEl.innerText = moves;
+            pairsEl.innerText = matchedPairs;
+            totalPairsEl.innerText = WORDS_PER_GAME;
+            timerEl.innerText = '00:00';
+            
+            stopTimer();
+            startTimer();
+
+            // 1. Выбираем случайные слова
+            const shuffledWords = wordList.sort(() => 0.5 - Math.random()).slice(0, WORDS_PER_GAME);
+
+            // 2. Создаем пары карточек
+            // Тип A: RU + Jyutping
+            // Тип B: ZH + Jyutping
+            let deck = [];
+            
+            shuffledWords.forEach((word) => {
+                // Карточка A
+                deck.push({
+                    id: word.zh + '_A', // Уникальный ID карточки
+                    matchId: word.zh,   // ID для проверки совпадения (иероглифы как ключ)
+                    contentMain: word.ru,
+                    contentSub: word.jp,
+                    speechText: word.zh, // Что озвучивать
+                    type: 'RU'
+                });
+
+                // Карточка B
+                deck.push({
+                    id: word.zh + '_B',
+                    matchId: word.zh,
+                    contentMain: word.zh,
+                    contentSub: word.jp,
+                    speechText: word.zh, // Что озвучивать
+                    type: 'ZH'
+                });
+            });
+
+            // 3. Перемешиваем колоду
+            deck.sort(() => 0.5 - Math.random());
+
+            // 4. Рендерим HTML
+            deck.forEach(cardData => {
+                const cardElement = createCardElement(cardData);
+                gameBoard.appendChild(cardElement);
+            });
+        }
+
+        // Создание DOM-элемента карточки
+        function createCardElement(cardData) {
+            const card = document.createElement('div');
+            card.classList.add('card');
+            card.dataset.matchId = cardData.matchId;
+            card.dataset.speech = cardData.speechText;
+            
+            // Доступность
+            card.setAttribute('tabindex', '0');
+            card.setAttribute('role', 'button');
+            card.setAttribute('aria-label', 'Закрытая карточка');
+
+            // Обработчики клика и клавиатуры
+            card.addEventListener('click', flipCard);
+            card.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault(); // Предотвратить скролл пробелом
+                    flipCard.call(card);
+                }
+            });
+
+            const inner = document.createElement('div');
+            inner.classList.add('card-inner');
+
+            // Лицевая сторона (Рубашка)
+            const front = document.createElement('div');
+            front.classList.add('card-front');
+            front.innerText = "?"; // Можно иконку
+
+            // Обратная сторона (Контент)
+            const back = document.createElement('div');
+            back.classList.add('card-back');
+            
+            // HTML содержимого
+            back.innerHTML = `
+                <span class="card-type-indicator">${cardData.type}</span>
+                <div class="word-main">${cardData.contentMain}</div>
+                <div class="word-jyutping">${cardData.contentSub}</div>
+            `;
+
+            inner.appendChild(front);
+            inner.appendChild(back);
+            card.appendChild(inner);
+
+            return card;
+        }
+
+        // --------------------------------------------------
+        // 4. ЛОГИКА ИГРЫ (Переворот и проверка)
+        // --------------------------------------------------
+        function flipCard() {
+            // Если поле заблокировано или кликнули по той же карте
+            if (lockBoard) return;
+            if (this === firstCard) return;
+
+            this.classList.add('flipped');
+            this.setAttribute('aria-label', `Открыта карточка: ${this.innerText}`);
+
+            // ОЗВУЧКА ПРИ ОТКРЫТИИ
+            const textToSpeak = this.dataset.speech;
+            speakCantonese(textToSpeak);
+
+            if (!hasFlippedCard) {
+                // Первый клик
+                hasFlippedCard = true;
+                firstCard = this;
+                return;
+            }
+
+            // Второй клик
+            secondCard = this;
+            incrementMoves();
+            checkForMatch();
+        }
+
+        function checkForMatch() {
+            let isMatch = firstCard.dataset.matchId === secondCard.dataset.matchId;
+
+            if (isMatch) {
+                disableCards();
+            } else {
+                unflipCards();
+            }
+        }
+
+        function disableCards() {
+            firstCard.classList.add('matched');
+            secondCard.classList.add('matched');
+            
+            // Убираем кликабельность и фокус
+            firstCard.removeEventListener('click', flipCard);
+            secondCard.removeEventListener('click', flipCard);
+            firstCard.style.cursor = 'default';
+            secondCard.style.cursor = 'default';
+
+            matchedPairs++;
+            pairsEl.innerText = matchedPairs;
+
+            resetBoard();
+
+            // Проверка победы
+            if (matchedPairs === WORDS_PER_GAME) {
+                setTimeout(() => {
+                    stopTimer();
+                    alert(`Поздравляем! Вы выучили ${WORDS_PER_GAME} слов за ${moves} ходов и ${timerEl.innerText}.`);
+                }, 500);
+            }
+        }
+
+        function unflipCards() {
+            lockBoard = true;
+
+            setTimeout(() => {
+                firstCard.classList.remove('flipped');
+                secondCard.classList.remove('flipped');
+                
+                firstCard.setAttribute('aria-label', 'Закрытая карточка');
+                secondCard.setAttribute('aria-label', 'Закрытая карточка');
+
+                resetBoard();
+            }, 1200); // Задержка чтобы игрок успел запомнить
+        }
+
+        function resetBoard() {
+            [hasFlippedCard, lockBoard] = [false, false];
+            [firstCard, secondCard] = [null, null];
+        }
+
+        function incrementMoves() {
+            moves++;
+            movesEl.innerText = moves;
+        }
+
+        // --------------------------------------------------
+        // 5. ОЗВУЧКА (Web Speech API)
+        // --------------------------------------------------
+        function speakCantonese(text) {
+            if (!window.speechSynthesis) return;
+
+            // Отменяем предыдущие фразы, чтобы звук не накладывался при быстром клике
+            window.speechSynthesis.cancel();
+
+            const utterance = new SpeechSynthesisUtterance(text);
+            
+            // Пытаемся установить кантонский (Hong Kong)
+            utterance.lang = 'zh-HK'; 
+            utterance.rate = 0.8; // Немного медленнее для обучения
+            utterance.volume = 1;
+
+            // Дублируем фразу, чтобы произнеслась 2 раза
+            // Просто вызываем speak дважды - очередь синтезатора сделает это последовательно
+            window.speechSynthesis.speak(utterance);
+            
+            // Небольшая пауза между повторами (создаем новый объект для паузы)
+            const pause = new SpeechSynthesisUtterance('');
+            pause.pause = 0.5; // Хаки для пауз не всегда работают, но попробуем
+            
+            const utterance2 = new SpeechSynthesisUtterance(text);
+            utterance2.lang = 'zh-HK';
+            utterance2.rate = 0.8;
+
+            window.speechSynthesis.speak(utterance2);
+        }
+
+        // --------------------------------------------------
+        // 6. ТАЙМЕР
+        // --------------------------------------------------
+        function startTimer() {
+            timerInterval = setInterval(() => {
+                seconds++;
+                const m = Math.floor(seconds / 60).toString().padStart(2, '0');
+                const s = (seconds % 60).toString().padStart(2, '0');
+                timerEl.innerText = `${m}:${s}`;
+            }, 1000);
+        }
+
+        function stopTimer() {
+            clearInterval(timerInterval);
+        }
+
+        // Запуск игры при загрузке
+        window.onload = initGame;
+
+    </script>
+</body>
+</html>
